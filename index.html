@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>محلل الجداول المحترف</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      background: #f5f7fa;
+      padding: 20px;
+      margin: 0;
+    }
+    .container {
+      max-width: 1200px;
+      margin: auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    h2, h3 { color: #2c3e50; }
+    .tab {
+      display: flex;
+      gap: 5px;
+      border-bottom: 2px solid #ddd;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .tab button {
+      background: #eee;
+      border: none;
+      padding: 10px 25px;
+      cursor: pointer;
+      border-radius: 8px 8px 0 0;
+      font-size: 16px;
+      transition: 0.3s;
+    }
+    .tab button.active {
+      background: white;
+      border: 2px solid #ddd;
+      border-bottom: none;
+      font-weight: bold;
+      color: #2c3e50;
+    }
+    .tabcontent { display: none; }
+    .tabcontent.active { display: block; }
+    input[type=file] { margin: 15px 0; font-size: 16px; }
+    button.primary {
+      background: #3498db;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+      margin-left: 10px;
+    }
+    button.primary:hover { background: #2980b9; }
+    button.primary:disabled { background: #aaa; cursor: not-allowed; }
+    .export-btns {
+      margin: 20px 0;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .export-btns button {
+      background: #27ae60;
+      color: white;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 16px;
+    }
+    .export-btns button.pdf { background: #c0392b; }
+    .table-wrapper { overflow-x: auto; }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 15px;
+    }
+    th, td {
+      border: 1px solid #999;
+      padding: 8px 12px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    th { background: #ecf0f1; }
+    .empty-cell { background-color: #ffeaa7; }
+    .history-item {
+      background: #f8f9fa;
+      padding: 10px;
+      margin: 10px 0;
+      border-right: 4px solid #3498db;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    .history-item:hover { background: #ecf0f1; }
+    .stats-box {
+      background: #f0f4f8;
+      padding: 15px;
+      border-radius: 8px;
+      margin: 20px 0;
+    }
+    .loader {
+      display: inline-block;
+      width: 20px;
+      height: 20px;
+      border: 3px solid #fff;
+      border-top-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-left: 8px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error-msg { color: #c0392b; font-weight: bold; margin: 10px 0; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h2>📊 مستخرج الجداول ومحلل Excel</h2>
+
+  <div class="tab">
+    <button class="tablinks active" onclick="openTab(event, 'excel-tab')">📑 تحليل ملف Excel</button>
+    <button class="tablinks" onclick="openTab(event, 'image-tab')">🖼️ استخراج من صورة</button>
+    <button class="tablinks" onclick="openTab(event, 'history-tab')">📋 السجل</button>
+  </div>
+
+  <!-- تبويب Excel -->
+  <div id="excel-tab" class="tabcontent active">
+    <h3>رفع ملف Excel</h3>
+    <input type="file" id="excelFile" accept=".xlsx,.xls" />
+    <button class="primary" id="excelBtn" onclick="uploadExcel()">تحليل الملف</button>
+    <div id="excel-result"></div>
+  </div>
+
+  <!-- تبويب الصور -->
+  <div id="image-tab" class="tabcontent">
+    <h3>رفع صورة تحتوي على جدول</h3>
+    <input type="file" id="imageFile" accept="image/*" />
+    <button class="primary" id="imageBtn" onclick="uploadImage()">استخراج الجدول</button>
+    <div id="image-result"></div>
+  </div>
+
+  <!-- تبويب السجل -->
+  <div id="history-tab" class="tabcontent">
+    <h3>سجل التحليلات السابقة</h3>
+    <button class="primary" onclick="clearHistory()">مسح السجل</button>
+    <div id="history-list"></div>
+  </div>
+</div>
+
+<script>
+// ====================== الحالة في الذاكرة ======================
+let lastData = null;
+let analysisHistory = [];  // يُخزَّن في الذاكرة فقط (يُمسح عند إغلاق الصفحة)
+
+// ====================== تبويبات ======================
+function openTab(evt, tabName) {
+  document.querySelectorAll('.tabcontent').forEach(tc => tc.classList.remove('active'));
+  document.querySelectorAll('.tablinks').forEach(tl => tl.classList.remove('active'));
+  document.getElementById(tabName).classList.add('active');
+  evt.currentTarget.classList.add('active');
+  if (tabName === 'history-tab') renderHistory();
+}
+
+// ====================== تحليل Excel ======================
+async function uploadExcel() {
+  const file = document.getElementById('excelFile').files[0];
+  if (!file) return showError('excel-result', 'اختر ملف Excel أولاً');
+  setLoading('excelBtn', true);
+  clearResult('excel-result');
+
+  const formData = new FormData();
+  formData.append('file', file);
+  try {
+    const res = await fetch('/api/analyze-excel', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) { showError('excel-result', data.error); return; }
+    lastData = data;
+    displayResult(data, 'excel-result');
+    addToHistory({ type: 'excel', fileName: file.name, data, date: new Date().toLocaleString('ar-EG') });
+  } catch (e) {
+    showError('excel-result', 'خطأ في الاتصال: ' + e.message);
+  } finally {
+    setLoading('excelBtn', false);
+  }
+}
+
+// ====================== استخراج من صورة ======================
+async function uploadImage() {
+  const file = document.getElementById('imageFile').files[0];
+  if (!file) return showError('image-result', 'اختر صورة أولاً');
+  setLoading('imageBtn', true);
+  clearResult('image-result');
+
+  const formData = new FormData();
+  formData.append('image', file);
+  try {
+    const res = await fetch('/api/extract-table', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (!res.ok) { showError('image-result', data.error); return; }
+    lastData = data;
+    displayResult(data, 'image-result');
+    addToHistory({ type: 'image', fileName: file.name, data, date: new Date().toLocaleString('ar-EG') });
+  } catch (e) {
+    showError('image-result', 'خطأ في الاتصال: ' + e.message);
+  } finally {
+    setLoading('imageBtn', false);
+  }
+}
+
+// ====================== مساعدات UI ======================
+function setLoading(btnId, loading) {
+  const btn = document.getElementById(btnId);
+  btn.disabled = loading;
+  btn.innerHTML = loading
+    ? (btnId === 'excelBtn' ? 'جارٍ التحليل' : 'جارٍ الاستخراج') + '<span class="loader"></span>'
+    : (btnId === 'excelBtn' ? 'تحليل الملف' : 'استخراج الجدول');
+}
+
+function showError(containerId, msg) {
+  document.getElementById(containerId).innerHTML = `<p class="error-msg">❌ ${msg}</p>`;
+}
+
+function clearResult(containerId) {
+  document.getElementById(containerId).innerHTML = '';
+}
+
+// ====================== عرض النتائج ======================
+function displayResult(data, containerId) {
+  const container = document.getElementById(containerId);
+  let html = '<h3>البيانات المستخرجة</h3><div class="table-wrapper"><table><thead><tr>';
+
+  data.columns.forEach(col => html += `<th>${escapeHtml(String(col))}</th>`);
+  html += '</tr></thead><tbody>';
+
+  data.data.forEach((row, rowIdx) => {
+    html += '<tr>';
+    data.columns.forEach(col => {
+      const val = row[col] !== undefined ? row[col] : '';
+      const isEmpty = data.empty_cells.some(ec => ec.row === rowIdx + 2 && ec.column === col);
+      html += `<td class="${isEmpty ? 'empty-cell' : ''}">${escapeHtml(String(val))}</td>`;
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table></div>';
+
+  // الخلايا الفارغة
+  if (data.empty_cells && data.empty_cells.length) {
+    html += '<h4>🔍 الخلايا الفارغة</h4><ul>';
+    data.empty_cells.forEach(ec => {
+      html += `<li>الخلية <b>${escapeHtml(ec.excel_cell)}</b> (عمود "${escapeHtml(ec.column)}")</li>`;
+    });
+    html += '</ul>';
+  } else {
+    html += '<p>✅ لا توجد خلايا فارغة.</p>';
+  }
+
+  // الإحصائيات
+  html += '<div class="stats-box"><h3>📈 الإحصائيات (للأعمدة الرقمية)</h3>';
+  const statsKeys = Object.keys(data.statistics || {});
+  if (statsKeys.length === 0) {
+    html += '<p>لا توجد أعمدة رقمية.</p>';
+  } else {
+    html += '<div class="table-wrapper"><table><thead><tr><th>العمود</th><th>المجموع</th><th>المتوسط</th><th>الأعلى</th><th>الأدنى</th><th>عدد القيم</th></tr></thead><tbody>';
+    statsKeys.forEach(col => {
+      const s = data.statistics[col];
+      html += `<tr><td>${escapeHtml(col)}</td><td>${s.sum}</td><td>${s.average}</td><td>${s.max}</td><td>${s.min}</td><td>${s.count}</td></tr>`;
+    });
+    html += '</tbody></table></div>';
+  }
+  html += '</div>';
+
+  html += `<div class="export-btns">
+    <button onclick="exportToExcel()">📥 تصدير Excel</button>
+    <button class="pdf" onclick="exportToPDF()">📄 تصدير PDF</button>
+  </div>`;
+
+  container.innerHTML = html;
+}
+
+// ====================== تصدير Excel ======================
+function exportToExcel() {
+  if (!lastData) return alert('لا بيانات للتصدير');
+  const ws_data = [lastData.columns, ...lastData.data.map(row => lastData.columns.map(col => row[col] ?? ''))];
+  const ws = XLSX.utils.aoa_to_sheet(ws_data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'البيانات');
+
+  if (lastData.statistics && Object.keys(lastData.statistics).length) {
+    const statsArr = [['العمود', 'المجموع', 'المتوسط', 'الأعلى', 'الأدنى', 'عدد القيم']];
+    Object.entries(lastData.statistics).forEach(([col, s]) => {
+      statsArr.push([col, s.sum, s.average, s.max, s.min, s.count]);
+    });
+    const ws2 = XLSX.utils.aoa_to_sheet(statsArr);
+    XLSX.utils.book_append_sheet(wb, ws2, 'الإحصاءات');
+  }
+  XLSX.writeFile(wb, 'تحليل_Excel.xlsx');
+}
+
+// ====================== تصدير PDF ======================
+function exportToPDF() {
+  if (!lastData) return alert('لا بيانات للتصدير');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'landscape' });
+  doc.setFontSize(16);
+  doc.text('Table Analysis Report', 14, 15);
+
+  const body = lastData.data.map(row => lastData.columns.map(col => String(row[col] ?? '')));
+  doc.autoTable({
+    head: [lastData.columns.map(String)],
+    body,
+    startY: 25,
+    styles: { halign: 'center', font: 'helvetica' }
+  });
+
+  if (lastData.statistics && Object.keys(lastData.statistics).length) {
+    const statsHead = [['Column', 'Sum', 'Average', 'Max', 'Min', 'Count']];
+    const statsBody = Object.entries(lastData.statistics).map(([col, s]) => [col, s.sum, s.average, s.max, s.min, s.count]);
+    doc.autoTable({
+      head: statsHead,
+      body: statsBody,
+      startY: doc.lastAutoTable.finalY + 15,
+      styles: { halign: 'center' }
+    });
+  }
+  doc.save('تحليل_Excel.pdf');
+}
+
+// ====================== السجل (in-memory) ======================
+function addToHistory(item) {
+  if (analysisHistory.length >= 20) analysisHistory.shift();
+  // نحفظ نسخة خفيفة بدون البيانات الكاملة للعرض، والكاملة للاسترجاع
+  analysisHistory.push(item);
+}
+
+function renderHistory() {
+  const list = document.getElementById('history-list');
+  if (!analysisHistory.length) {
+    list.innerHTML = '<p>لا يوجد سجل في هذه الجلسة.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  [...analysisHistory].reverse().forEach((item, idx) => {
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.innerHTML = `<strong>${item.type === 'excel' ? '📑 Excel' : '🖼️ صورة'}</strong> — ${escapeHtml(item.fileName)}<br><small>${item.date}</small>`;
+    div.onclick = () => {
+      lastData = item.data;
+      const targetContainer = item.type === 'excel' ? 'excel-result' : 'image-result';
+      const targetTab = item.type === 'excel' ? 'excel-tab' : 'image-tab';
+      displayResult(item.data, targetContainer);
+      document.querySelectorAll('.tabcontent').forEach(tc => tc.classList.remove('active'));
+      document.querySelectorAll('.tablinks').forEach(tl => tl.classList.remove('active'));
+      document.getElementById(targetTab).classList.add('active');
+      const tabBtn = document.querySelector(`.tablinks[onclick*="${targetTab}"]`);
+      if (tabBtn) tabBtn.classList.add('active');
+    };
+    list.appendChild(div);
+  });
+}
+
+function clearHistory() {
+  if (confirm('مسح السجل نهائياً؟')) {
+    analysisHistory = [];
+    renderHistory();
+  }
+}
+
+// ====================== حماية XSS ======================
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>
